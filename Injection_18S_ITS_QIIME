@@ -1,0 +1,260 @@
+########################################################################################################
+Injection Antrim
+Pipeline to go from raw fungal ITS2 and 18S reads from IMR core to OTU table and rep seqs
+Steps:
+1) check for primers in raw data
+2) load into QIIME2
+2a) Denoise with DADA2
+2b) Cluster OTUs
+2c) Export OTU table, rep seps. To load into R
+########################################################################################################
+
+
+ITS First
+########################################################################################################
+Step 1
+########################################################################################################
+#activate QIIME2 conda environment. To set up QIIME2 environement on cluster, see https://docs.qiime2.org/2024.10/install/native/
+conda activate qiime2-amplicon-2024.10
+
+
+----------------------------
+#IMPORT DEMULTIPLEXED DATA
+----------------------------
+
+qiime tools import \
+  --type 'SampleData[PairedEndSequencesWithQuality]' \
+  --input-path 'Antrim_2024_Metadata - ITS_injection.tsv' \
+  --input-format PairedEndFastqManifestPhred33V2 \
+  --output-path imported-paired-end-seqs_ITS2.qza
+
+
+#CREATE a summary of demultiplexed data
+qiime demux summarize \
+  --i-data imported-paired-end-seqs_ITS2.qza \
+  --o-visualization demux_ITS2.qzv
+
+#Upload .qzv file to https://view.qiime2.org/
+
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+RESULTS ITS: 
+- For both forward and reverse primers. Have identical numbers, which makes sense
+-Total reads: 	139963, mean: 19994.7, median: 	5468.0
+-Mortensen-Post-A sequenced the worst with 236 reads
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+
+----------------------------
+#Denoise DADA2
+----------------------------
+#reminder: forward is left and reverse is right
+#I am choosing to run DADA2 in QIIME2 becuase I like the combined plots of PHRED score by base position
+#I am choosing these trunc parameters as they are where the median Phred score dips below 30 (for a sustained period)
+
+ qiime dada2 denoise-paired \
+  --i-demultiplexed-seqs imported-paired-end-seqs_ITS2.qza \
+  --p-trim-left-f 5 \
+  --p-trunc-len-f 210 \
+  --p-trim-left-r 7 \
+  --p-trunc-len-r 170 \
+  --o-representative-sequences rep-seqs_ITS2.qza \
+  --o-table table_ITS2.qza \
+  --o-denoising-stats denoising-stats_ITS2.qza \
+  --p-n-threads 0 
+
+  qiime metadata tabulate \
+  --m-input-file denoising-stats_ITS2.qza\
+  --o-visualization dada2-stats-summ_ITS2.qzv
+
+#SUMMARIZE and view summaries of the FeatureTable (OTU table) and FeatureData (representative seqs)
+qiime feature-table summarize \
+  --i-table table_ITS2.qza \
+  --o-visualization table_ITS2.qza
+ 
+ 
+
+
+  ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+RESULTS ITS: 
+- 7 samples sequenced
+- Tried many parameters and these work best. In total about 70% of data ends up kept and merged. 
+-these parameters keep about 60-75% of reads through filtering, merge, and chimera check.
+- 99,498 reads kept with 669 ASVs
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+
+#################################################################################
+CLUSTER OTU
+#################################################################################
+#CLUSTER OTUs by using vsearch de novo
+qiime vsearch cluster-features-de-novo \
+  --i-table table_ITS2.qza  \
+  --i-sequences rep-seqs_ITS2.qza \
+  --p-perc-identity 0.98 \
+  --o-clustered-table table-clustered_ITS2.qza \
+  --o-clustered-sequences rep-seqs-clustered_ITS2.qza
+
+
+
+#SUMMARIZE and view summaries of the FeatureTable (OTU table) and FeatureData (representative seqs)
+qiime feature-table summarize \
+  --i-table table-clustered_ITS2.qza \
+  --o-visualization table-clustered_ITS2.qza
+
+  ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+RESULTS ITS: 
+- Denovo clustering of 7 samples to 552 99% OTUs
+- total frequency of 49,623
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+
+----------------------------
+#2b) Export OTU table, rep seqs
+----------------------------
+#write out OTU Table
+qiime tools export \
+--input-path table-clustered_ITS2.qza \
+--output-path OTU_table
+
+#convert from QIIME format to TSV
+biom convert -i OTU_table/feature-table.biom \
+-o OTU_table/ITS2_OTU_table.tsv --to-tsv
+
+#write out rep seqs of OTUs, final format is .fasta
+qiime tools export \
+--input-path rep-seqs-clustered_ITS2.qza \
+--output-path rep-seqs
+
+----------------------------
+#2c) Taxonomy assigment in R
+----------------------------
+#UNITE reference sh_general_release_dynamic_s_all_19.02.2025.fasta
+# Load the package
+library(ClassifyITS)
+
+
+# Run ClassifyITS ---------------------------------
+
+ITS_taxonomy <- ITS_assignment(
+  blast_file = "megablast_ITS2.tsv",            # Path to BLAST .TSV file
+  rep_fasta = "dna-sequences_ITS_SSBS.fasta"      # Path to FASTA file containg representative sequences used to generate the BLAST results
+)
+
+
+
+
+
+
+
+
+
+
+18S Next
+
+----------------------------
+#IMPORT DEMULTIPLEXED DATA
+----------------------------
+
+qiime tools import \
+  --type 'SampleData[PairedEndSequencesWithQuality]' \
+  --input-path 'Antrim_2024_Metadata - 18S_injection.tsv' \
+  --input-format PairedEndFastqManifestPhred33V2 \
+  --output-path imported-paired-end-seqs_18S.qza
+
+
+#CREATE a summary of demultiplexed data
+qiime demux summarize \
+  --i-data imported-paired-end-seqs_18S.qza \
+  --o-visualization demux_18S.qzv
+
+#Upload .qzv file to https://view.qiime2.org/
+
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+RESULTS ITS: 
+- For both forward and reverse primers. Have identical numbers, which makes sense
+-Total reads: 	72395, mean: 10342, median: 	3201
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+
+----------------------------
+#Denoise DADA2
+----------------------------
+#reminder: forward is left and reverse is right
+#I am choosing to run DADA2 in QIIME2 becuase I like the combined plots of PHRED score by base position
+#I am choosing these trunc parameters as they are where the median Phred score dips below 30 (for a sustained period)
+
+ qiime dada2 denoise-paired \
+  --i-demultiplexed-seqs imported-paired-end-seqs_18S.qza \
+  --p-trim-left-f 5 \
+  --p-trunc-len-f 260 \
+  --p-trim-left-r 7 \
+  --p-trunc-len-r 210 \
+  --o-representative-sequences rep-seqs_18S_trunc.qza \
+  --o-table table_18S_trunc.qza \
+  --o-denoising-stats denoising-stats_18S_trunc.qza \
+  --p-n-threads 0 
+
+  qiime metadata tabulate \
+  --m-input-file denoising-stats_18S_trunc.qza\
+  --o-visualization dada2-stats-summ_18S_trunc.qzv
+
+#SUMMARIZE and view summaries of the FeatureTable (OTU table) and FeatureData (representative seqs)
+qiime feature-table summarize \
+  --i-table table_18S_trunc.qza  \
+  --o-visualization table_18S.qza
+ 
+ 
+
+
+  ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+RESULTS ITS: 
+- 7 samples sequenced
+- Tried many parameters and these work best. In total about 70% of data ends up kept and merged. 
+-these parameters keep about 60-75% of reads through filtering, merge, and chimera check.
+- 40,636 reads kept with 159 ASVs
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+
+#################################################################################
+CLUSTER OTU
+#################################################################################
+#CLUSTER OTUs by using vsearch de novo
+qiime vsearch cluster-features-de-novo \
+  --i-table table_18S_trunc.qza  \
+  --i-sequences rep-seqs_18S_trunc.qza \
+  --p-perc-identity 0.99 \
+  --o-clustered-table table-clustered_18S.qza \
+  --o-clustered-sequences rep-seqs-clustered_18S.qza
+
+
+
+#SUMMARIZE and view summaries of the FeatureTable (OTU table) and FeatureData (representative seqs)
+qiime feature-table summarize \
+  --i-table table-clustered_18S.qza \
+  --o-visualization table-clustered_18S.qza
+
+  ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+RESULTS ITS: 
+- Denovo clustering of 7 samples to 119 98% OTUs
+- total frequency of 40,636
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+
+----------------------------
+#2b) Export OTU table, rep seqs
+----------------------------
+#write out OTU Table
+qiime tools export \
+--input-path table-clustered_18S.qza \
+--output-path OTU_table
+
+#convert from QIIME format to TSV
+biom convert -i OTU_table/feature-table.biom \
+-o OTU_table/18S_OTU_table.tsv --to-tsv
+
+#write out rep seqs of OTUs, final format is .fasta
+qiime tools export \
+--input-path rep-seqs-clustered_18S.qza \
+--output-path rep-seqs
+
+
